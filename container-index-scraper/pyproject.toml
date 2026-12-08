@@ -1,0 +1,23 @@
+[project]
+name = "container-index-scraper"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "akshare>=1.20.75",
+    "beautifulsoup4>=4.15.0",
+    "dotenv>=0.9.9",
+    "lxml>=6.2.1",
+    "pandas>=3.1.2",
+    "pillow>=13.0.0",
+    "python-dateutil>=4.0.0",
+    "requests>=2.34.2",
+]
+
+[project.scripts]
+container-index-scraper = "container_index_scraper:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
