@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from . import config, doc_api, fulltext, queries
+from .budget import GIB, BudgetError, Ledger, MonthlyBudgetExceeded, QueryTooLarge
+
+
+def _ledger(s: config.Settings) -> Ledger:
+    return Ledger(s.ledger_path, s.monthly_cap_bytes, s.per_query_cap_bytes)
+
+
+def _bq(s: config.Settings):
+    from .bq import Bq
+
+    return Bq(s.project, _ledger(s))
+
+
+def _d(text: str) -> date:
+    return date.fromisoformat(text)
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def cmd_budget(s, args) -> None:
+    led = _ledger(s)
+    print(f"month-to-date (this tool only): {led.used_bytes() / GIB:.1f} GiB of {s.monthly_cap_gib:.0f} GiB cap")
+    print(f"per-query cap: {s.per_query_cap_gib:.0f} GiB   ledger: {s.ledger_path}")
+
+
+def cmd_doctor(s, args) -> None:
+    print(f"project: {s.project or '(NOT SET)'}   table: {s.table}")
+    cmd_budget(s, args)
+    bq = _bq(s)
+    sql = queries.extract_sql(s.table, "2024-01-15", "2024-01-16", "lean")
+    est = bq.dry_run(sql, s.domains)
+    print(f"auth OK. dry-run of one day (lean) = {est / GIB:.2f} GiB. Dry runs are free.")
+    if est == 0:
+        print("WARNING: 0 bytes estimated. The partition filter may not be pruning, or the table moved.")
+
+
+def cmd_discover(s, args) -> None:
+    sql = queries.discover_sql(s.table, args.start, args.end, args.theme, args.limit)
+    bq = _bq(s)
+    est = bq.dry_run(sql)
+    print(f"would scan {est / GIB:.2f} GiB")
+    if not args.run:
+        print("dry run only. Add --run to execute.")
+        return
+    df, res = bq.run_to_dataframe(sql, label=f"discover {args.start}..{args.end}")
+    out = s.data_dir / f"discover_{args.start}_{args.end}.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False)
+    print(df.head(60).to_string(index=False))
+    print(f"\nbilled {res.billed_bytes / GIB:.2f} GiB; saved {out}")
+
+
+def cmd_extract(s, args) -> None:
+    bq = _bq(s)
+    led = _ledger(s)
+    start, end = args.start, min(args.end, _today())  # today's partition is still filling
+    out_dir = s.data_dir / "gkg"
+    plan = queries.chunks(start, end, args.chunk)
+    print(f"{len(plan)} {args.chunk} chunks, columns={args.columns}, {len(s.domains)} domains, "
+          f"{'RUNNING' if args.run else 'DRY RUN'}")
+    total_new = 0
+    stopped = False
+    for cs, ce in plan:
+        name = f"gkg_{args.columns}_{cs.isoformat()}_{ce.isoformat()}.parquet"
+        path = out_dir / name
+        if path.exists() and not args.force:
+            print(f"  {cs}..{ce}  done")
+            continue
+        sql = queries.extract_sql(s.table, cs, ce, args.columns)
+        est = bq.dry_run(sql, s.domains)
+        total_new += est
+        try:
+            led.check(est)
+            verdict = "fits"
+        except QueryTooLarge as e:
+            print(f"  {cs}..{ce}  {est / GIB:7.1f} GiB  SKIP: {e}. Try --columns lean or --chunk month.")
+            continue
+        except MonthlyBudgetExceeded as e:
+            print(f"  {cs}..{ce}  {est / GIB:7.1f} GiB  STOP: {e}")
+            print("Resume next month: finished chunks are skipped automatically.")
+            stopped = True
+            break
+        if not args.run:
+            print(f"  {cs}..{ce}  {est / GIB:7.1f} GiB  {verdict}")
+            continue
+        res = bq.run_to_parquet(sql, path, s.domains, label=f"gkg {cs}..{ce} {args.columns}")
+        print(f"  {cs}..{ce}  {res.rows:>7} rows  billed {res.billed_bytes / GIB:6.1f} GiB")
+    print(f"\nestimated scan for remaining chunks: {total_new / GIB:.1f} GiB "
+          f"(free tier is 1024 GiB/month; used this month by this tool: {led.used_bytes() / GIB:.1f})")
+    if not args.run and not stopped:
+        print("dry run only. Add --run to execute.")
+
+
+def cmd_doc_fetch(s, args) -> None:
+    client = doc_api.DocApiClient(delay=args.delay, user_agent=s.user_agent)
+    start = datetime.combine(args.start, datetime.min.time(), tzinfo=timezone.utc)
+    end = datetime.combine(min(args.end, _today()), datetime.min.time(), tzinfo=timezone.utc)
+    domains = args.domain or s.domains
+    out = doc_api.collect(client, domains, start, end, s.data_dir / "doc_api")
+    print(f"wrote {out}")
+
+
+def cmd_fulltext(s, args) -> None:
+    files = sorted(Path().glob(args.input)) if not Path(args.input).is_file() else [Path(args.input)]
+    if not files:
+        raise SystemExit(f"no files match {args.input}")
+    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    if args.limit:
+        df = df.head(args.limit)
+    fulltext.run(
+        df, s.data_dir / "fulltext", paywalled=s.paywalled, ua=s.user_agent,
+        workers=args.workers, domain_delay=args.domain_delay,
+    )
+
+
+def cmd_weeks(s, args) -> None:
+    from .windows import add_week_column
+
+    df = pd.read_parquet(args.input)
+    out = add_week_column(df)
+    dest = Path(args.input).with_name(Path(args.input).stem + "_weeks.parquet")
+    out.to_parquet(dest, index=False)
+    print(f"wrote {dest}\n{out['week_release'].value_counts().sort_index().tail(5)}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="gdelt-news", description=__doc__)
+    p.add_argument("--config", default=None, help="path to config.toml (default ./config.toml)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("budget", help="show month-to-date usage").set_defaults(fn=cmd_budget)
+    sub.add_parser("doctor", help="check auth + dry-run one day (free)").set_defaults(fn=cmd_doctor)
+
+    d = sub.add_parser("discover", help="find the domain strings GDELT uses (dry run unless --run)")
+    d.add_argument("--start", type=_d, required=True)
+    d.add_argument("--end", type=_d, required=True, help="exclusive")
+    d.add_argument("--theme", default="MARITIME")
+    d.add_argument("--limit", type=int, default=300)
+    d.add_argument("--run", action="store_true")
+    d.set_defaults(fn=cmd_discover)
+
+    e = sub.add_parser("extract", help="per-chunk GKG extract to local Parquet (dry run unless --run)")
+    e.add_argument("--start", type=_d, default=date(2016, 1, 1))
+    e.add_argument("--end", type=_d, default=_today(), help="exclusive; clamped to today")
+    e.add_argument("--chunk", choices=["month", "year"], default="month")
+    e.add_argument("--columns", choices=sorted(queries.COLUMN_MODES), default="lean")
+    e.add_argument("--run", action="store_true")
+    e.add_argument("--force", action="store_true", help="re-run chunks that already exist")
+    e.set_defaults(fn=cmd_extract)
+
+    f = sub.add_parser("doc-fetch", help="FREE fallback: DOC 2.0 API, no BigQuery")
+    f.add_argument("--start", type=_d, default=date(2017, 1, 1))
+    f.add_argument("--end", type=_d, default=_today())
+    f.add_argument("--domain", action="append", help="repeat to limit domains (default: config list)")
+    f.add_argument("--delay", type=float, default=5.0)
+    f.set_defaults(fn=cmd_doc_fetch)
+
+    t = sub.add_parser("fulltext", help="fetch article text for URLs in a Parquet file/glob")
+    t.add_argument("input", help="parquet file or glob, needs a `url` column")
+    t.add_argument("--workers", type=int, default=16)
+    t.add_argument("--domain-delay", type=float, default=1.0)
+    t.add_argument("--limit", type=int, default=0, help="only the first N urls (for a trial run)")
+    t.set_defaults(fn=cmd_fulltext)
+
+    w = sub.add_parser("weeks", help="add week_release (Thu 12:00 UK window) to a parquet with gkg_ts")
+    w.add_argument("input")
+    w.set_defaults(fn=cmd_weeks)
+    return p
+
+
+def main(argv=None) -> None:
+    args = build_parser().parse_args(argv)
+    s = config.load(args.config)
+    try:
+        args.fn(s, args)
+    except BudgetError as e:
+        sys.exit(f"budget guard: {e}")
+
+
+if __name__ == "__main__":
+    main()

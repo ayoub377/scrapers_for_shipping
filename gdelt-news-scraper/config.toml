@@ -1,0 +1,29 @@
+# gdelt-news-scraper configuration.
+# The GCP project can also come from the GCP_PROJECT env var (env wins).
+
+[bigquery]
+project = ""                                   # your sandbox project id
+table   = "gdelt-bq.gdeltv2.gkg_partitioned"   # must be the PARTITIONED table
+
+[budget]
+# BigQuery free tier = 1 TiB of query scan per month. Stay well under it.
+monthly_cap_gib   = 800    # tool refuses to start a query that would push the month past this
+per_query_cap_gib = 150    # also sent to BigQuery as maximum_bytes_billed (server-side hard stop)
+
+[http]
+user_agent = "gdelt-news-scraper/0.1 (academic research)"
+
+# Domain strings must match what GDELT stores in SourceCommonName.
+# Run `gdelt-news discover` first (for a 2024 week AND a 2017 week) and edit this list.
+[domains]
+trade_press = [
+    "splash247.com", "gcaptain.com", "theloadstar.com", "freightwaves.com",
+    "container-news.com", "seatrade-maritime.com", "hellenicshippingnews.com",
+    "joc.com", "shippingwatch.com", "maritime-executive.com", "porttechnology.org",
+    "supplychaindive.com", "ajot.com", "tradewindsnews.com", "marinelink.com",
+]
+majors = ["reuters.com", "bloomberg.com", "ft.com", "wsj.com", "scmp.com"]
+
+# Full-text fetch skips these (expected to fail); you keep title + GDELT tone for them.
+[paywalled]
+domains = ["joc.com", "lloydslist.com", "ft.com", "wsj.com", "bloomberg.com", "tradewindsnews.com"]
