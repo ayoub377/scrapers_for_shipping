@@ -2,7 +2,7 @@
 # The GCP project can also come from the GCP_PROJECT env var (env wins).
 
 [bigquery]
-project = ""                                   # your sandbox project id
+project = "713743152899"                                   # your sandbox project id
 table   = "gdelt-bq.gdeltv2.gkg_partitioned"   # must be the PARTITIONED table
 
 [budget]
@@ -24,6 +24,9 @@ trade_press = [
 ]
 majors = ["reuters.com", "bloomberg.com", "ft.com", "wsj.com", "scmp.com"]
 
-# Full-text fetch skips these (expected to fail); you keep title + GDELT tone for them.
+# Paywalled sites: no usable full text.
+# exclude = true  -> dropped from [domains] before extract / doc-fetch, so no rows are downloaded.
+# exclude = false -> rows are kept (title + GDELT tone only); fulltext still skips them.
 [paywalled]
+exclude = true
 domains = ["joc.com", "lloydslist.com", "ft.com", "wsj.com", "bloomberg.com", "tradewindsnews.com"]

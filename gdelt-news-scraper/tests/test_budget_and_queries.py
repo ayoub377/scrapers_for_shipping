@@ -66,3 +66,22 @@ def test_month_chunks_cover_range_exactly():
     assert ch[-1] == (date(2016, 12, 1), date(2017, 1, 1))
     partial = queries.month_chunks(date(2026, 11, 15), date(2026, 12, 8))
     assert partial == [(date(2026, 11, 15), date(2026, 12, 1)), (date(2026, 12, 1), date(2026, 12, 8))]
+
+
+def test_paywalled_domains_excluded_from_extract(tmp_path):
+    from gdelt_news import config
+
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(
+        '[domains]\ntrade_press = ["gcaptain.com", "joc.com", "news.ft.com"]\nmajors = ["reuters.com"]\n'
+        '[paywalled]\ndomains = ["joc.com", "ft.com"]\n',
+        encoding="utf-8",
+    )
+    s = config.load(cfg)
+    assert s.domains == ("gcaptain.com", "reuters.com")
+    assert s.excluded == ("joc.com", "news.ft.com")
+
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace("[paywalled]\n", "[paywalled]\nexclude = false\n"), encoding="utf-8")
+    s = config.load(cfg)
+    assert s.domains == ("gcaptain.com", "joc.com", "news.ft.com", "reuters.com")
+    assert s.excluded == ()

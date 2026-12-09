@@ -58,7 +58,7 @@ uv run gdelt-news doc-fetch --start 2017-01-01
 
 ## Timestamp discipline
 
-Week *t* news window = (Thursday 12:00 UK of week *t-1*, Thursday 12:00 UK of week *t*]. `weeks` assigns each article's `week_release` date using this rule (UK daylight saving handled). Articles in the window that cite the just-released index value are the leakage set; flag them in your analysis.
+Origin Thursday *t* news window = [Thursday *t-7* 12:00 UK, Thursday *t* 12:00 UK): an article counts for *t* only if GDELT saw it strictly before Drewry's 12:00 UK release on *t*; one seen exactly at 12:00 goes to the next week. GKG's `DATE` is a UTC timestamp, so the cutoff is precise: 12:00 UTC in winter (GMT), 11:00 UTC in summer (BST). `weeks` assigns each article's `week_release` date using this rule. Articles in the window that cite the just-released index value are the leakage set; flag them in your analysis.
 
 ## Notes
 
