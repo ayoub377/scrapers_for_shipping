@@ -17,6 +17,8 @@ import pandas as pd
 import requests
 import trafilatura
 
+from .config import is_paywalled
+
 WAYBACK = "https://archive.org/wayback/available"
 
 
@@ -41,10 +43,6 @@ class DomainThrottle:
 
 def host_of(url: str) -> str:
     return (urlparse(url).hostname or "").removeprefix("www.")
-
-
-def is_paywalled(domain: str, paywalled: tuple[str, ...]) -> bool:
-    return any(domain == p or domain.endswith("." + p) for p in paywalled)
 
 
 def fetch_one(url: str, session: requests.Session, throttle: DomainThrottle, ua: str) -> tuple[str, str | None]:

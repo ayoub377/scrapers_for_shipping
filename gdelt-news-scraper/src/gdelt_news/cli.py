@@ -70,6 +70,8 @@ def cmd_extract(s, args) -> None:
     plan = queries.chunks(start, end, args.chunk)
     print(f"{len(plan)} {args.chunk} chunks, columns={args.columns}, {len(s.domains)} domains, "
           f"{'RUNNING' if args.run else 'DRY RUN'}")
+    if s.excluded:
+        print(f"excluding paywalled: {', '.join(s.excluded)}")
     total_new = 0
     stopped = False
     for cs, ce in plan:
@@ -108,6 +110,8 @@ def cmd_doc_fetch(s, args) -> None:
     start = datetime.combine(args.start, datetime.min.time(), tzinfo=timezone.utc)
     end = datetime.combine(min(args.end, _today()), datetime.min.time(), tzinfo=timezone.utc)
     domains = args.domain or s.domains
+    if s.excluded and not args.domain:
+        print(f"excluding paywalled: {', '.join(s.excluded)}")
     out = doc_api.collect(client, domains, start, end, s.data_dir / "doc_api")
     print(f"wrote {out}")
 
