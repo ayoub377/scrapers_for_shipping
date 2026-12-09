@@ -56,6 +56,23 @@ Free fallback (no BigQuery, resumable, ~5 s per call so run it overnight):
 uv run gdelt-news doc-fetch --start 2017-01-01
 ```
 
+## Disaster events (GDACS)
+
+Free, no key, no BigQuery. Earthquakes, tropical cyclones, floods and volcanoes (all alert levels) on the Shanghai-Rotterdam route, turned into weekly features:
+
+```powershell
+uv run gdelt-news gdacs                                   # 2016-01-01 -> today (~30-60 min first time)
+uv run gdelt-news gdacs --hazards EQ,TC,FL,VO,DR,WF       # add droughts, wildfires
+```
+
+Writes to `data/gdacs/`: `raw/<HZ>_<year>.parquet` (download cache; past years are reused, the current year is refetched), `tc_tracks.parquet` (zones each cyclone track crosses), `events.parquet` (one row per event, worldwide), `route_events.parquet` (events in a route zone), `weekly.parquet` (one row per `week_release`, same Thursday rule as the news, so it joins on `week_release`).
+
+- Zones are rough lon/lat boxes in `src/gdelt_news/gdacs.py` (`ZONES`), tagged `main` (Suez route) or `diversion` (Cape route). They are the main modelling choice.
+- Earthquakes, floods, volcanoes match on their point. Cyclones match if any vertex of their track geometry is in a zone (the event list gives only one point per storm).
+- Per zone and per route: `_active` (events active during the week), `_max_alert` (0 none, 1 green, 2 orange, 3 red), `_new_orange_red` (orange/red events starting in the week).
+- **Look-ahead:** `alertlevel` is the event's latest level, not the level known at the time. Treat `_max_alert` and `_new_orange_red` with care in a forecasting model.
+- Some GDACS records are mislabelled (e.g. a "Flood in Panama" with a point in northern Spain); matching uses the coordinates.
+
 ## Timestamp discipline
 
 Origin Thursday *t* news window = [Thursday *t-7* 12:00 UK, Thursday *t* 12:00 UK): an article counts for *t* only if GDELT saw it strictly before Drewry's 12:00 UK release on *t*; one seen exactly at 12:00 goes to the next week. GKG's `DATE` is a UTC timestamp, so the cutoff is precise: 12:00 UTC in winter (GMT), 11:00 UTC in summer (BST). `weeks` assigns each article's `week_release` date using this rule. Articles in the window that cite the just-released index value are the leakage set; flag them in your analysis.

@@ -139,6 +139,14 @@ def cmd_weeks(s, args) -> None:
     print(f"wrote {dest}\n{out['week_release'].value_counts().sort_index().tail(5)}")
 
 
+def cmd_gdacs(s, args) -> None:
+    from . import gdacs
+
+    client = gdacs.GdacsClient(s.user_agent, delay=args.delay)
+    hazards = [h.strip().upper() for h in args.hazards.split(",") if h.strip()]
+    gdacs.run(client, hazards, args.start, min(args.end, _today()), s.data_dir / "gdacs", refresh=args.refresh)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="gdelt-news", description=__doc__)
     p.add_argument("--config", default=None, help="path to config.toml (default ./config.toml)")
@@ -181,6 +189,13 @@ def build_parser() -> argparse.ArgumentParser:
     w = sub.add_parser("weeks", help="add week_release (Thu 12:00 UK window) to a parquet with gkg_ts")
     w.add_argument("input")
     w.set_defaults(fn=cmd_weeks)
+    g = sub.add_parser("gdacs", help="FREE: GDACS disaster events on the Shanghai-Rotterdam route, weekly features")
+    g.add_argument("--start", type=_d, default=date(2016, 1, 1))
+    g.add_argument("--end", type=_d, default=_today(), help="inclusive; clamped to today")
+    g.add_argument("--hazards", default="EQ,TC,FL,VO", help="comma list, e.g. EQ,TC,FL,VO,DR,WF")
+    g.add_argument("--delay", type=float, default=1.0, help="seconds between requests")
+    g.add_argument("--refresh", action="store_true", help="refetch past years instead of using the cache")
+    g.set_defaults(fn=cmd_gdacs)
     return p
 
 
