@@ -33,11 +33,12 @@ class Bq:
         params = []
         if domains is not None:
             params.append(bigquery.ArrayQueryParameter("domains", "STRING", list(domains)))
-        return bigquery.QueryJobConfig(
-            query_parameters=params,
-            dry_run=dry_run,
-            maximum_bytes_billed=max_bytes,
-        )
+        config = bigquery.QueryJobConfig(query_parameters=params, dry_run=dry_run)
+        # Only set when given: passing None is serialized as the string "None" and
+        # BigQuery rejects the job with 400 "Invalid value ... maximum_bytes_billed".
+        if max_bytes is not None:
+            config.maximum_bytes_billed = int(max_bytes)
+        return config
 
     def dry_run(self, sql: str, domains=None) -> int:
         """Bytes the query would scan. Dry runs are free and don't touch the quota."""
