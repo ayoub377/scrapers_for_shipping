@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+.env
+
+# data/ stays local, except the small WCI series that were already in git
+/data/**
+!/data/**/
+!/data/raw/wci/*.csv
+!/data/raw/wci/*.txt
+!/data/processed/.gitkeep

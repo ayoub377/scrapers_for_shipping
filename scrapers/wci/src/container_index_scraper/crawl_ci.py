@@ -25,10 +25,13 @@ import json
 import re
 import time
 from datetime import date, timedelta
+from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
 from dateutil import parser as dparser
+
+DATA_DIR = Path(__file__).resolve().parents[4] / "data" / "raw" / "wci"
 
 SITE = "https://www.hellenicshippingnews.com"
 HEADERS = {"User-Agent": "Mozilla/5.0 (research crawler; contact: your-email@example.com)"}
@@ -261,9 +264,10 @@ def fetch_article(url):
 # ---------------------------------------------------------------------- main
 
 def main():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", type=int, default=2011, help="first year to keep")
-    ap.add_argument("--out", default="wci_weekly.csv")
+    ap.add_argument("--out", default=DATA_DIR / "wci_weekly.csv")
     ap.add_argument("--sources", default="api,sitemap,wayback,drewry",
                     help="comma list of: api, sitemap, wayback, drewry")
     args = ap.parse_args()
@@ -293,7 +297,7 @@ def main():
         add(discover_drewry_snapshots(), "Wayback (Drewry page)")
     posts = list(pool.values())
     print(f"   {len(posts)} candidate pages in total")
-    json.dump([p["url"] for p in posts], open("wci_urls.json", "w"), indent=1)
+    json.dump([p["url"] for p in posts], open(DATA_DIR / "wci_urls.json", "w"), indent=1)
 
     print("2/3 Fetching and extracting...")
     rows = []
@@ -338,7 +342,7 @@ def main():
         with_rtm = sum(1 for r in final if r["shanghai_rotterdam_usd_40ft"] != "")
         print(f"   weeks found: {len(final)}, with Rotterdam in text: {with_rtm}, "
               f"missing weeks: {len(missing)}")
-        open("missing_weeks.txt", "w").write("\n".join(missing))
+        open(DATA_DIR / "missing_weeks.txt", "w").write("\n".join(missing))
         print(f"   wrote {args.out}, wci_urls.json, missing_weeks.txt")
 
 

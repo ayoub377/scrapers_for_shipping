@@ -23,9 +23,12 @@ Checks:
 
 import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+DATA_DIR = Path(__file__).resolve().parents[4] / "data" / "raw" / "wci"
 
 
 def slug_pct(url):
@@ -97,11 +100,11 @@ def main(paths):
             "table_images", "url"]
     out = df[[k for k in cols if k in df.columns]].copy()
     out["assessment_date"] = out.assessment_date.dt.date
-    out.to_csv("wci_weekly_checked.csv", index=False)
+    out.to_csv(DATA_DIR / "wci_weekly_checked.csv", index=False)
     todo = out[(out.rotterdam_status != "ok") | (out.composite_status != "ok")]
-    todo.to_csv("wci_to_verify.csv", index=False)
+    todo.to_csv(DATA_DIR / "wci_to_verify.csv", index=False)
     pd.DataFrame({"missing_week": [d.date() for d in missing]}).to_csv(
-        "wci_missing_weeks.csv", index=False)
+        DATA_DIR / "wci_missing_weeks.csv", index=False)
 
     print(f"weeks: {len(out)}  ({out.assessment_date.min()} -> {out.assessment_date.max()})")
     print("Rotterdam:", out.rotterdam_status.value_counts().to_dict())
@@ -111,4 +114,4 @@ def main(paths):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["wci_hellenic.csv"])
+    main(sys.argv[1:] or [DATA_DIR / "wci_hellenic.csv"])

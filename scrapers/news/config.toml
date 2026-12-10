@@ -1,6 +1,9 @@
 # gdelt-news-scraper configuration.
 # The GCP project can also come from the GCP_PROJECT env var (env wins).
 
+[paths]
+data_dir = "../../data/raw/news"   # relative to this file
+
 [bigquery]
 project = "713743152899"                                   # your sandbox project id
 table   = "gdelt-bq.gdeltv2.gkg_partitioned"   # must be the PARTITIONED table
