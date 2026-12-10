@@ -4,10 +4,17 @@ from pathlib import Path
 
 import pandas as pd
 
-RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
+DATA = Path(__file__).resolve().parents[2] / "data"
+RAW = DATA / "raw"
+PROCESSED = DATA / "processed"
 
 
 def load_wci() -> pd.DataFrame:
+    """Regular weekly series. Build it first with: python analysis/src/preprocess.py"""
+    return pd.read_csv(PROCESSED / "wci_weekly.csv", parse_dates=["date"])
+
+
+def load_wci_raw() -> pd.DataFrame:
     return pd.read_csv(RAW / "wci" / "wci_master.csv", parse_dates=["date"])
 
 
