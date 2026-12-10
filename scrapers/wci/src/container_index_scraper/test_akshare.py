@@ -5,7 +5,7 @@ merge them on date, check them, and cross-check against your scraped series.
 Usage:
     uv pip install akshare pandas          (or: pip install akshare pandas)
     python wci_akshare.py                                # fetch + merge + check
-    python wci_akshare.py --scraped wci_weekly_final.csv # also compare and fill gaps
+    python wci_akshare.py --scraped ../../data/raw/wci/wci_weekly_final.csv # also compare and fill gaps
 
 Writes:
     wci_akshare_all_routes.csv   date + composite + the 8 routes (USD per 40ft)
@@ -17,8 +17,11 @@ Writes:
 
 import argparse
 import time
+from pathlib import Path
 
 import pandas as pd
+
+DATA_DIR = Path(__file__).resolve().parents[4] / "data" / "raw" / "wci"
 
 SYMBOLS = ["composite", "shanghai-rotterdam", "rotterdam-shanghai",
            "shanghai-los angeles", "los angeles-shanghai", "shanghai-genoa",
@@ -74,6 +77,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scraped", help="your scraped series, e.g. wci_weekly_final.csv")
     args = ap.parse_args()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     print("Fetching from AKShare...")
     ak_df = fetch_all()
@@ -81,7 +85,7 @@ def main():
     check(ak_df, cols)
     out = ak_df.copy()
     out["date"] = out.date.dt.date
-    out.to_csv("wci_akshare_all_routes.csv", index=False)
+    out.to_csv(DATA_DIR / "wci_akshare_all_routes.csv", index=False)
     print("\nwrote wci_akshare_all_routes.csv")
 
     if not args.scraped:
@@ -106,7 +110,7 @@ def main():
         for _, r in bad.iterrows():
             rows.append({"date": r.date.date(), "series": a,
                          "akshare": r[a], "scraped": r[b]})
-    pd.DataFrame(rows).to_csv("wci_compare.csv", index=False)
+    pd.DataFrame(rows).to_csv(DATA_DIR / "wci_compare.csv", index=False)
 
     # ---- master: AKShare first, scraped fills its gaps (and the years before it)
     master = m[["date"]].copy()
@@ -119,7 +123,7 @@ def main():
         if c not in ("composite", "shanghai_rotterdam"):
             master[c] = m[c]
     master["date"] = master.date.dt.date
-    master.to_csv("wci_master.csv", index=False)
+    master.to_csv(DATA_DIR / "wci_master.csv", index=False)
 
     print("\n  Shanghai-Rotterdam sources in wci_master.csv:",
           master.shanghai_rotterdam_source.value_counts().to_dict())

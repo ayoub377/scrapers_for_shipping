@@ -11,7 +11,7 @@ BigQuery bills by bytes scanned (per column; `WHERE` on normal columns doesn't r
 
 1. **Use the BigQuery sandbox: never link a billing account to the project.** Without billing, a query past the free limit fails instead of charging. This is the only layer that makes a charge impossible. Sandbox tables expire after 60 days, which is why this tool downloads straight to local Parquet and creates no BigQuery tables.
 2. **Server-side cap:** every real query is sent with `maximum_bytes_billed` (the smaller of the per-query cap and what's left of this month's budget).
-3. **Local ledger (`data/ledger.json`):** every query is dry-run first (dry runs are free) and refused if it would pass `monthly_cap_gib` (default 800 of 1024) or `per_query_cap_gib` (default 150). It only counts queries made through this tool, hence the margin.
+3. **Local ledger (`data/raw/news/ledger.json`):** every query is dry-run first (dry runs are free) and refused if it would pass `monthly_cap_gib` (default 800 of 1024) or `per_query_cap_gib` (default 150). It only counts queries made through this tool, hence the margin.
 
 If you ever do link billing: also lower the project's BigQuery "Query usage per day" quota in the GCP console (IAM & Admin → Quotas). Budget alerts only email you; they don't stop spending.
 
@@ -24,7 +24,7 @@ Unknown until you dry-run it, and it may not fit in one month. `V2Themes` and `E
 ## Setup (PowerShell)
 
 ```powershell
-cd gdelt-news-scraper
+cd scrapers/news
 uv sync
 
 # one-time Google setup
@@ -38,7 +38,7 @@ $env:GCP_PROJECT = "your-sandbox-project-id"     # or edit config.toml
 ```powershell
 uv run gdelt-news doctor                     # auth check + free dry run of one day
 uv run gdelt-news discover --start 2024-01-15 --end 2024-01-22          # dry run: shows GiB
-uv run gdelt-news discover --start 2024-01-15 --end 2024-01-22 --run   # saves data/discover_*.csv
+uv run gdelt-news discover --start 2024-01-15 --end 2024-01-22 --run   # saves ../../data/raw/news/discover_*.csv
 uv run gdelt-news discover --start 2017-01-16 --end 2017-01-23 --run   # domains differ by year
 # edit config.toml [domains] with the exact strings you saw
 
@@ -46,8 +46,8 @@ uv run gdelt-news extract                    # DRY RUN of every month: per-month
 uv run gdelt-news extract --run              # real run, stops when the monthly budget is hit
 uv run gdelt-news budget                     # month-to-date usage
 
-uv run gdelt-news weeks data/gkg/<file>.parquet    # adds week_release (Thu 12:00 UK windows)
-uv run gdelt-news fulltext "data/gkg/*.parquet" --limit 50   # trial run first
+uv run gdelt-news weeks ../../data/raw/news/gkg/<file>.parquet    # adds week_release (Thu 12:00 UK windows)
+uv run gdelt-news fulltext "../../data/raw/news/gkg/*.parquet" --limit 50   # trial run first
 ```
 
 Free fallback (no BigQuery, resumable, ~5 s per call so run it overnight):
@@ -65,7 +65,7 @@ uv run gdelt-news gdacs                                   # 2016-01-01 -> today 
 uv run gdelt-news gdacs --hazards EQ,TC,FL,VO,DR,WF       # add droughts, wildfires
 ```
 
-Writes to `data/gdacs/`: `raw/<HZ>_<year>.parquet` (download cache; past years are reused, the current year is refetched), `tc_tracks.parquet` (zones each cyclone track crosses), `events.parquet` (one row per event, worldwide), `route_events.parquet` (events in a route zone), `weekly.parquet` (one row per `week_release`, same Thursday rule as the news, so it joins on `week_release`).
+Writes to `data/raw/news/gdacs/`: `raw/<HZ>_<year>.parquet` (download cache; past years are reused, the current year is refetched), `tc_tracks.parquet` (zones each cyclone track crosses), `events.parquet` (one row per event, worldwide), `route_events.parquet` (events in a route zone), `weekly.parquet` (one row per `week_release`, same Thursday rule as the news, so it joins on `week_release`).
 
 - Zones are rough lon/lat boxes in `src/gdelt_news/gdacs.py` (`ZONES`), tagged `main` (Suez route) or `diversion` (Cape route). They are the main modelling choice.
 - Earthquakes, floods, volcanoes match on their point. Cyclones match if any vertex of their track geometry is in a zone (the event list gives only one point per storm).
@@ -81,5 +81,5 @@ Origin Thursday *t* news window = [Thursday *t-7* 12:00 UK, Thursday *t* 12:00 U
 
 - Paywalled domains (`config.toml [paywalled]`) are skipped by `fulltext`; keep their title and tone only.
 - Don't redistribute raw article text.
-- Outputs live in `data/` (gitignored).
+- Outputs live in `data/raw/news/` at the repository root (gitignored).
 - `uv run pytest` runs the offline tests (budget guard, query safety, week boundaries, DOC API splitting). BigQuery itself is not exercised by tests; `doctor` is the live check.

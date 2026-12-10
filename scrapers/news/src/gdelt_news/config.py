@@ -52,6 +52,11 @@ def load(path: str | Path | None = None) -> Settings:
     if pw.get("exclude", True):  # don't download rows we can't get text for
         excluded = tuple(d for d in domains if is_paywalled(d, paywalled))
         domains = tuple(d for d in domains if d not in excluded)
+    # $GDELT_NEWS_DATA wins; [paths] data_dir is relative to the config file, not the shell's folder
+    data_dir = Path(
+        os.environ.get("GDELT_NEWS_DATA")
+        or (cfg_path.parent / raw.get("paths", {}).get("data_dir", "data")).resolve()
+    )
     return Settings(
         project=os.environ.get("GCP_PROJECT") or bq.get("project", ""),
         table=bq.get("table", "gdelt-bq.gdeltv2.gkg_partitioned"),
@@ -61,5 +66,5 @@ def load(path: str | Path | None = None) -> Settings:
         paywalled=paywalled,
         excluded=excluded,
         user_agent=raw.get("http", {}).get("user_agent", "gdelt-news-scraper/0.1 (research)"),
-        data_dir=Path(os.environ.get("GDELT_NEWS_DATA", "data")),
+        data_dir=data_dir,
     )
