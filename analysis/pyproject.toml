@@ -9,6 +9,8 @@ dependencies = [
     "pandas",
     "pyarrow",
     "scikit-learn",
+    "arch>=9.0.0",
+    "statsmodels>=0.15.0",
 ]
 
 [tool.uv]
