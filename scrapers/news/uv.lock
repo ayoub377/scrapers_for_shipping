@@ -404,6 +404,7 @@ source = { editable = "." }
 dependencies = [
     { name = "db-dtypes" },
     { name = "google-cloud-bigquery" },
+    { name = "google-cloud-bigquery-storage" },
     { name = "pandas" },
     { name = "pyarrow" },
     { name = "requests" },
@@ -420,6 +421,7 @@ dev = [
 requires-dist = [
     { name = "db-dtypes", specifier = ">=1.2" },
     { name = "google-cloud-bigquery", specifier = ">=3.25" },
+    { name = "google-cloud-bigquery-storage", specifier = ">=2.44.0" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=16" },
     { name = "requests", specifier = ">=2.32" },
@@ -487,6 +489,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/fc/a4/0907cfdef384dc4fc3fb828c876212ff2075702030996a3f0ac98ec10ec5/google_cloud_bigquery-3.47.1.tar.gz", hash = "sha256:b8ff7ecdb16a3897fceaa972b164ee772a303442fb413e65703ce8d378e54db2", size = 553681, upload-time = "2026-12-03T20:37:24.277Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f8/9e/3500a9cad5a9f5fad6fc7d34f0c6f10a116e3e5277bdad7192d9fea984e9/google_cloud_bigquery-3.47.1-py3-none-any.whl", hash = "sha256:f1affd88fa5822674af9f20a36ded054d693e0973e34fba142ff4dd9917be7c0", size = 275131, upload-time = "2026-12-03T20:37:22.459Z" },
+]
+
+[[package]]
+name = "google-cloud-bigquery-storage"
+version = "2.44.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e8/1d/d7fbd33aead342333947de0242910720a838b79375cad3f43ccc5dc24148/google_cloud_bigquery_storage-2.44.0.tar.gz", hash = "sha256:2ef3b22e4fecd367ad6d0dc5c2167a676e6913b78c932fb5259a211e0a35a42b", size = 314526, upload-time = "2026-12-04T01:26:11.724Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/95/22/078f6b9e084b0360795e9403c32a0c57cfc53223b1ce6346ca4f83b4dd22/google_cloud_bigquery_storage-2.44.0-py3-none-any.whl", hash = "sha256:f67e5dd47650054117b3557e7cb5bc1fdf3aa0cf59cef9d9ba36de952c5b8f16", size = 311049, upload-time = "2026-12-04T01:26:10.11Z" },
 ]
 
 [[package]]
