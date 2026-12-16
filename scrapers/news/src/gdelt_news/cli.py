@@ -66,22 +66,24 @@ def cmd_extract(s, args) -> None:
     bq = _bq(s)
     led = _ledger(s)
     start, end = args.start, min(args.end, _today())  # today's partition is still filling
-    out_dir = s.data_dir / "gkg"
+    topic = args.topic
+    out_dir = s.data_dir / ("gkg_topic" if topic else "gkg")
     plan = queries.chunks(start, end, args.chunk)
-    print(f"{len(plan)} {args.chunk} chunks, columns={args.columns}, {len(s.domains)} domains, "
-          f"{'RUNNING' if args.run else 'DRY RUN'}")
-    if s.excluded:
+    what = "topic filter, all sites, with titles" if topic else f"columns={args.columns}, {len(s.domains)} domains"
+    print(f"{len(plan)} {args.chunk} chunks, {what}, {'RUNNING' if args.run else 'DRY RUN'}")
+    domains = None if topic else s.domains
+    if s.excluded and not topic:
         print(f"excluding paywalled: {', '.join(s.excluded)}")
     total_new = 0
     stopped = False
     for cs, ce in plan:
-        name = f"gkg_{args.columns}_{cs.isoformat()}_{ce.isoformat()}.parquet"
+        name = f"gkg_{'topic' if topic else args.columns}_{cs.isoformat()}_{ce.isoformat()}.parquet"
         path = out_dir / name
         if path.exists() and not args.force:
             print(f"  {cs}..{ce}  done")
             continue
-        sql = queries.extract_sql(s.table, cs, ce, args.columns)
-        est = bq.dry_run(sql, s.domains)
+        sql = queries.topic_sql(s.table, cs, ce) if topic else queries.extract_sql(s.table, cs, ce, args.columns)
+        est = bq.dry_run(sql, domains)
         total_new += est
         try:
             led.check(est)
@@ -97,7 +99,7 @@ def cmd_extract(s, args) -> None:
         if not args.run:
             print(f"  {cs}..{ce}  {est / GIB:7.1f} GiB  {verdict}")
             continue
-        res = bq.run_to_parquet(sql, path, s.domains, label=f"gkg {cs}..{ce} {args.columns}")
+        res = bq.run_to_parquet(sql, path, domains, label=f"gkg {cs}..{ce} {'topic' if topic else args.columns}")
         print(f"  {cs}..{ce}  {res.rows:>7} rows  billed {res.billed_bytes / GIB:6.1f} GiB")
     print(f"\nestimated scan for remaining chunks: {total_new / GIB:.1f} GiB "
           f"(free tier is 1024 GiB/month; used this month by this tool: {led.used_bytes() / GIB:.1f})")
@@ -129,6 +131,7 @@ def cmd_fulltext(s, args) -> None:
     )
 
 
+
 def cmd_weeks(s, args) -> None:
     from .windows import add_week_column
 
@@ -137,6 +140,34 @@ def cmd_weeks(s, args) -> None:
     dest = Path(args.input).with_name(Path(args.input).stem + "_weeks.parquet")
     out.to_parquet(dest, index=False)
     print(f"wrote {dest}\n{out['week_release'].value_counts().sort_index().tail(5)}")
+
+
+def cmd_clean(s, args) -> None:
+    from . import clean
+
+    src = Path(args.input) if args.input else s.data_dir / "gkg_topic"
+    out = Path(args.out) if args.out else s.data_dir.parents[1] / "processed" / "news_headlines.parquet"
+    paths = sorted(src.glob("gkg_topic_*.parquet"))
+    df, rep, skipped = clean.clean_files(paths, max_per_domain_week=args.max_per_domain_week)
+    for p in skipped:
+        print(f"skipped (before {clean.TITLES_START}, no titles): {p.name}")
+    print(f"{rep['files']} files, coverage {rep['coverage'][0]} to {rep['coverage'][1]} (end exclusive)")
+    for k in ("input", "bad_title", "off_topic", "partial_week", "dup_url", "dup_domain_title_week", "capped", "output"):
+        print(f"  {k:<22}{rep[k]:>9,}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".parquet.tmp")
+    df.to_parquet(tmp, index=False)
+    tmp.replace(out)
+    cov = clean.week_coverage(df)
+    cov_path = out.with_name("news_weeks.parquet")
+    cov.to_parquet(cov_path, index=False)
+    print(f"wrote {out}: {len(df):,} rows, {len(cov)} weeks, {df['domain'].nunique():,} domains")
+    print(f"wrote {cov_path}")
+    thin = cov[cov["thin"]]
+    if len(thin):
+        print(f"{len(thin)} thin weeks (<{clean.MIN_DAYS_COVERED} days of data, probably a GDELT outage): treat as missing")
+        for r in thin.itertuples():
+            print(f"  {r.week_release}  articles={r.articles}  days={r.days_covered}")
 
 
 def cmd_gdacs(s, args) -> None:
@@ -168,6 +199,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--end", type=_d, default=_today(), help="exclusive; clamped to today")
     e.add_argument("--chunk", choices=["month", "year"], default="month")
     e.add_argument("--columns", choices=sorted(queries.COLUMN_MODES), default="lean")
+    e.add_argument("--topic", action="store_true",
+                   help="container-shipping keyword filter on title+URL across ALL sites (ignores --columns)")
     e.add_argument("--run", action="store_true")
     e.add_argument("--force", action="store_true", help="re-run chunks that already exist")
     e.set_defaults(fn=cmd_extract)
@@ -186,9 +219,22 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--limit", type=int, default=0, help="only the first N urls (for a trial run)")
     t.set_defaults(fn=cmd_fulltext)
 
+    h = sub.add_parser("headlines", help="fetch page titles only (no article text) for URLs in lean parquet(s)")
+    h.add_argument("input", help="lean parquet file or glob, needs a `url` column")
+    h.add_argument("--out", default=None, help="output folder (default: <data_dir>/headlines)")
+    h.add_argument("--workers", type=int, default=16)
+    h.add_argument("--domain-delay", type=float, default=1.0)
+    h.add_argument("--no-wayback", action="store_true", help="skip the Wayback fallback (faster, fewer hits)")
+    h.add_argument("--limit", type=int, default=0, help="only the first N urls of each file (trial run)")
+
     w = sub.add_parser("weeks", help="add week_release (Thu 12:00 UK window) to a parquet with gkg_ts")
     w.add_argument("input")
     w.set_defaults(fn=cmd_weeks)
+    c = sub.add_parser("clean", help="FREE: raw topic parquets -> one clean headline table (data/processed)")
+    c.add_argument("--input", default=None, help="folder with gkg_topic_*.parquet (default: <data_dir>/gkg_topic)")
+    c.add_argument("--out", default=None, help="output parquet (default: data/processed/news_headlines.parquet)")
+    c.add_argument("--max-per-domain-week", type=int, default=50, help="cap per domain per week, 0 = no cap")
+    c.set_defaults(fn=cmd_clean)
     g = sub.add_parser("gdacs", help="FREE: GDACS disaster events on the Shanghai-Rotterdam route, weekly features")
     g.add_argument("--start", type=_d, default=date(2016, 1, 1))
     g.add_argument("--end", type=_d, default=_today(), help="inclusive; clamped to today")

@@ -79,6 +79,62 @@ WHERE {partition_filter(start, end)}
     return sql
 
 
+# --- topic filter: container-shipping news from ANY site -------------------------------------
+# Matched against the page title plus the URL, lower-cased, with every run of non-alphanumerics
+# collapsed to one space (so "hapag-lloyd" and "Hapag Lloyd" both become "hapag lloyd" and \b
+# works on URL slugs). STRONG terms count alone. WEAK terms are ambiguous (container = docker,
+# red sea = holidays, MSC = software) and only count next to a shipping-context word.
+TOPIC_STRONG = [
+    r"containerships?", r"container ships?", r"shipping containers?", r"container shipping",
+    r"container lines?", r"container rates?", r"sea freight", r"ocean freight", r"freight rates?",
+    r"teus?", r"shipping lines?", r"liner shipping", r"port congestion", r"port strikes?",
+    r"dock ?workers?", r"blank sailings?", r"maersk", r"hapag lloyd", r"cma cgm", r"cosco",
+    r"mediterranean shipping company", r"ocean network express", r"evergreen (marine|line)",
+    r"drewry", r"shanghai (containerized )?freight index", r"scfi", r"suez canal", r"panama canal",
+    r"bab el mandeb",
+]
+TOPIC_WEAK = [r"containers?", r"liners?", r"msc", r"evergreen", r"red sea", r"houthis?",
+              r"cape of good hope"]
+TOPIC_CONTEXT = [r"ships?", r"shipping", r"freight", r"cargo", r"ports?", r"vessels?", r"maritime",
+                 r"tankers?", r"carriers?", r"logistics", r"supply chain", r"rates?", r"teus?"]
+
+
+def _alt(terms: list[str]) -> str:
+    return r"\b(" + "|".join(terms) + r")\b"
+
+
+def topic_regexes() -> tuple[str, str, str]:
+    return _alt(TOPIC_STRONG), _alt(TOPIC_WEAK), _alt(TOPIC_CONTEXT)
+
+
+def topic_sql(table: str, start, end) -> str:
+    """Container-shipping articles from every site (no domain list). Returns CORE + title + tier.
+
+    The filter only shrinks the OUTPUT; the scan cost is the same as `titles` mode, because
+    BigQuery bills the columns read, not the rows kept.
+    """
+    strong, weak, ctx = topic_regexes()
+    sql = f"""
+WITH g AS (
+  SELECT
+    {(','+chr(10)+'    ').join(CORE)},
+    {TITLE}
+  FROM `{_table(table)}` g
+  WHERE {partition_filter(start, end)}
+), n AS (
+  SELECT *, REGEXP_REPLACE(LOWER(CONCAT(IFNULL(title, ''), ' ', url)), r'[^a-z0-9]+', ' ') AS txt
+  FROM g
+)
+SELECT gkg_ts, domain, url, tone, title,
+  IF(REGEXP_CONTAINS(txt, r'{strong}'), 'strong', 'weak') AS tier
+FROM n
+WHERE REGEXP_CONTAINS(txt, r'{strong}')
+   OR (REGEXP_CONTAINS(txt, r'{weak}') AND REGEXP_CONTAINS(txt, r'{ctx}'))
+""".strip()
+    assert_partition_filtered(sql)
+    return sql
+
+
 def month_chunks(start: date, end: date) -> list[tuple[date, date]]:
     """Calendar-month [s, e) chunks covering [start, end). First/last may be partial."""
     out, cur = [], start

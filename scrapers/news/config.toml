@@ -10,7 +10,7 @@ table   = "gdelt-bq.gdeltv2.gkg_partitioned"   # must be the PARTITIONED table
 
 [budget]
 # BigQuery free tier = 1 TiB of query scan per month. Stay well under it.
-monthly_cap_gib   = 800    # tool refuses to start a query that would push the month past this
+monthly_cap_gib   = 880    # tool refuses to start a query that would push the month past this
 per_query_cap_gib = 150    # also sent to BigQuery as maximum_bytes_billed (server-side hard stop)
 
 [http]
