@@ -152,3 +152,74 @@ uv run pytest -q                               # 57 tests
 - Do paywalled sites carry good titles in every year? Seen in 2019 and later samples only.
 - How noisy is the `weak` tier overall, and how much of 2024's volume is off-topic?
 - Real BigQuery usage for December: check the Google Cloud console.
+
+## 12. WCI processing (`analysis/src/preprocess.py`)
+
+Input `data/raw/wci/wci_master.csv` (final target, from AKShare). Output two files in `data/processed/`.
+
+1. `wci_weekly.csv` (`regularize_wci`): reindexed to a full `W-THU` grid, which adds the weeks Drewry skipped. Runs of up to `MAX_GAP = 2` missing weeks are linearly interpolated (inside the series only, never at the ends). Longer gaps stay empty. Every numeric column gets an `<col>_interpolated` flag so filled values can be told apart.
+2. `wci_routes_weekly.csv` (`prepare_wci_routes`), the file the models use:
+   - composite and `*_source` columns dropped; four routes kept: `shanghai_rotterdam` (the forecast target), `shanghai_los_angeles`, `new_york_rotterdam`, `rotterdam_new_york`.
+   - full Thursday grid, 561 weeks from 10 Mar 2016 to 3 Dec 2026.
+   - `week_missing` = True for weeks with no release (Christmas and New Year). The target stays NaN there, it is not invented.
+   - isolated gaps in `shanghai_rotterdam` (5 weeks) are filled with darts' `MissingValuesFiller` (linear); `shanghai_rotterdam_filled` marks them. Result: 6 NaN, all the unpublished holiday weeks.
+   - other routes have 30-31 NaN (they start later or have longer gaps) and are not filled.
+3. Scoring rule used everywhere: only weeks that are published and not filled are scored (`scored = ~(filled | week_missing)`). Filled and holiday weeks may sit in a model's context but never count in an error.
+
+## 13. Forecast comparison on Shanghai-Rotterdam (notebooks 02, 03, 04; code in `src/chronos_forecast.py`)
+
+**Question.** Does a pretrained foundation model (Chronos-3) beat classical and neural baselines on the weekly WCI, and does news help?
+
+**Backtest design (same for every model).** Rolling origin, 52 weekly origins covering the latest year (the first origin is 13 Nov 2025; the last test window ends at the series end, 3 Dec 2026), horizon 4 weeks, folds from sktime's `ExpandingWindowSplitter` (`make_splitter`), so origins, horizons and target weeks match by construction. 196 scored forecasts (49 per horizon). Models see only data up to the origin. Metrics: MAE, MAPE, MAE relative to naive (below 1 beats it), win rate, Diebold-Mariano on absolute-error differences with HAC standard errors (multi-step errors overlap), 80% interval coverage (q10 to q90) where the model gives quantiles.
+
+**Models.**
+
+| model | how it is run |
+|---|---|
+| naive | last published value carried forward |
+| ARIMA | statsmodels SARIMAX, d=1, p and q in 0..2 picked by AIC at every origin; NaN weeks handled by the state space model |
+| Chronos-3 large | `amazon/chronos-3-large`, zero-shot (no fitting), NaN holiday weeks left as NaN in the context, quantile forecast |
+| Chronos-Bolt small | via sktime `ChronosForecaster` (cannot load Chronos-3); needs interpolated context; point forecast only |
+| LSTM | sktime `NeuralForecastLSTM`, input 52 weeks, 300 steps, robust scaling, hidden 64, MAE loss, one seed, refit at every origin (about 5 s per fit on GPU); holiday weeks interpolated in the training context |
+| XGBoost | planned (`make_reduction` + `XGBRegressor`), not done |
+
+**Result 1: Chronos-3 vs ARIMA vs LSTM (MAE in USD, all 196 forecasts).**
+
+| h | naive | ARIMA | Chronos-3 large | LSTM |
+|---|---|---|---|---|
+| 1 | 151.7 | 134.3 | 127.9 | 418.9 |
+| 2 | 275.7 | 236.1 | 202.3 | 545.7 |
+| 3 | 385.8 | 351.6 | 300.4 | 575.5 |
+| 4 | 484.7 | 457.8 | 387.0 | 577.2 |
+| **all** | **324.5** | **294.9** | **254.4** | **529.3** |
+
+- Relative MAE vs naive: Chronos 0.78, ARIMA 0.91, LSTM 1.63 (worse than naive; the LSTM loses to naive at h=1 to 3 with DM p below 0.02).
+- Chronos beats ARIMA on 63% of forecasts, DM p = 0.002 overall (0.45 at h=1, about 0.02 at h=2 to 4): the gain grows with horizon.
+- 80% interval coverage: ARIMA 91%, Chronos 88%. Both slightly conservative, Chronos is tighter. The LSTM gives no intervals.
+- Chronos-Bolt small (point forecast) is worse than Chronos-3 large: MAE 359.7 vs 254.4 on the same forecasts (not tested further).
+- `chronos3_backtest.csv` and `chronos3-large_backtest.csv` hold identical forecasts.
+
+**Result 2: does news help Chronos-3? (notebook 04, features in `src/news_features.py`).**
+News is turned into weekly numbers: log article count, mean tone, share negative, share strong-tier, and the share of headlines in five keyword groups (disruption, congestion, rates, capacity, policy). Only `title_match` rows, one per distinct title, thin (GDELT gap) weeks are NaN. Week t uses only headlines up to the Thursday release, and the 5-week variants use the trailing mean of t-4..t, so nothing leaks. Passed as past covariates. Context starts 3 Oct 2019 (first week with headlines). A placebo (same features, shuffled in time) tests whether the content matters, not just having extra columns.
+
+| variant | MAE (all) | vs univariate |
+|---|---|---|
+| naive | 324.5 | |
+| univariate (no news) | 264.3 | 1.000 |
+| tone + volume, 5w | 270.2 | 1.022 |
+| topics, 5w | 272.0 | 1.029 |
+| all features, 5w | 270.3 | 1.023 |
+| all features, weekly | 261.9 | 0.991 |
+| placebo (shuffled) | 263.8 | 0.998 |
+
+- No variant is clearly better than no news. The 5-week variants are slightly worse; the weekly variant is 1% better but p = 0.54 against univariate. The real `all_5w` is not better than the placebo (DM p = 0.19).
+- Conclusion: with this design and one year of origins, headline features carry no usable signal for Chronos-3. This does not show the news is useless: only 52 origins, Chronos is zero-shot and may ignore weak covariates, and the features are crude keyword shares.
+- Univariate on the shorter context (from Oct 2019) gives MAE 264.3 against 254.4 on the full history, so more history helped a little.
+
+## 14. Caveats and next steps for the comparison
+
+- One route, one year of origins, 4 horizons: indicative only. Using more origins (2-3 years) would give the DM tests more power.
+- Chronos may have seen public freight series in pretraining; the most recent year was chosen to reduce this, but leakage cannot be ruled out.
+- LSTM: one seed, untuned, about 550 points. Average several seeds and try a longer `max_steps` before drawing conclusions about neural nets in general.
+- ARIMA has no exogenous input here; a fair news test for it would need ARIMAX.
+- Not done: XGBoost, GDACS disaster features as covariates, the other three routes as targets or covariates, a hand check of the news sample.
