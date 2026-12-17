@@ -21,7 +21,7 @@ OUT = PROCESSED / "wci_weekly.csv"
 OUT_ROUTES = PROCESSED / "wci_routes_weekly.csv"
 MAX_GAP = 2  # longest run of missing weeks that gets filled
 
-S
+
 def regularize_wci():
     wci = load_wci_raw().set_index("date").asfreq("W-THU")  # adds the skipped weeks
 
