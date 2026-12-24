@@ -32,14 +32,21 @@ def generate_annotated_sample():
     done = pd.read_parquet(OUT) if os.path.exists(OUT) else pd.DataFrame(columns=["id","headline","label"])
     keys = {"u": "positive", "d": "negative", "n": "neutral", "i": "irrelevant", "s": "unsure"}
 
-    for _, row in df[~df["id"].isin(done["id"])].iterrows():
-        print(f"\n[{len(done)+1}/{len(df)}] {row['week_release']}  {row['title']}")
+    # Once the labeled file exists it is also the queue: rows with an empty label are
+    # still to do, in file order.
+    if done.empty:
+        done = pd.DataFrame({"id": df["id"], "headline": df["title"], "label": None})
+    weeks = pd.read_parquet(SRC, columns=["id", "week_release"]).drop_duplicates("id")
+    week_of = dict(zip(weeks["id"], weeks["week_release"]))
+
+    for i, row in done[done["label"].isna()].iterrows():
+        print(f"\n[{i+1}/{len(done)}] {week_of.get(row['id'], '')}  {row['headline']}")
         k = ""
         while k not in keys and k != "q":
             k = input("u=up  d=down  n=neutral  i=irrelevant  s=unsure  q=quit > ").strip().lower()
         if k == "q":
             break
-        done.loc[len(done)] = [row["id"], row["title"], keys[k]]
+        done.loc[i, "label"] = keys[k]
         done.to_parquet(OUT, index=False)
 
 if __name__ == '__main__':
